@@ -11,7 +11,7 @@ import hashlib, io, json, os, re, sys, tarfile, urllib.request
 API = "https://api.github.com"
 PAGES = os.environ.get("PAGES_URL", "https://run51.github.io/synology-packages").rstrip("/")
 OUT = sys.argv[1] if len(sys.argv) > 1 else "site"
-MAX_CHANGELOG = 2500
+MAX_CHANGELOG = 900
 
 
 def get(url, accept="application/vnd.github+json"):
@@ -42,9 +42,10 @@ def plain(s):
 
 
 def changelog(body, url):
-    """Release notes as Package Center text: a line per paragraph, heading or bullet, without the manual install line.
-    Package Center strips HTML tags (<br> included), so lines end with a space then a newline: still apart where
-    newlines are not shown."""
+    """Release notes as a short Package Center summary. Package Center shows the changelog as one block of text: it
+    strips HTML tags (<br> included) and ignores newlines. So: the opening paragraph, then each bullet reduced to its
+    bold lead ("• Qobuz search: artists before tracks."), section headings as "[Qobuz]", without the manual install
+    line, cut at a whole item, and the link to the full notes."""
     blocks, cur = [], None
     for line in (body or "").splitlines():
         s = line.strip()
@@ -52,7 +53,7 @@ def changelog(body, url):
             cur = None
             continue
         if s.startswith("#"):
-            blocks.append([s.lstrip("#").strip()])
+            blocks.append(["#" + s.lstrip("#").strip()])
             cur = None
         elif s.startswith(("- ", "* ")):
             cur = ["• " + s[2:]]
@@ -62,17 +63,26 @@ def changelog(body, url):
             blocks.append(cur)
         else:
             cur.append(s)
-    out = ""
+    parts, intro_done = [], False
     for b in blocks:
-        line = plain(" ".join(b))
-        if not line:
+        text = " ".join(b)
+        if text.startswith("#"):
+            parts.append("[" + plain(text[1:]) + "]")
+        elif text.startswith("• "):
+            lead = re.match(r"•\s+\*\*(.+?)\*\*", text)
+            parts.append("• " + plain(lead.group(1) if lead else text[2:]))
+        elif not intro_done:
+            parts.append(plain(text))
+            intro_done = True
+    out = ""
+    for p in parts:
+        if not p.strip("•[] "):
             continue
-        sep = "" if not out else (" \n" if line.startswith("• ") else " \n\n")
-        if len(out) + len(sep) + len(line) > MAX_CHANGELOG:
-            out += " \n…"
+        if len(out) + len(p) + 1 > MAX_CHANGELOG:
+            out += " …"
             break
-        out += sep + line
-    return out + " \n\nFull release notes: " + url
+        out += (" " if out else "") + p
+    return out + " Full release notes: " + url
 
 
 def entry(project):
