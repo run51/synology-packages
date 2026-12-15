@@ -1,0 +1,79 @@
+name: Package Center index
+
+# Rebuilds index.json from the latest stable release of each project (projects.json) and publishes it on GitHub Pages
+# when it changed. Hourly, and by hand (Actions → Package Center index → Run workflow).
+on:
+  schedule:
+    - cron: "23 * * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+jobs:
+  index:
+    runs-on: ubuntu-latest
+    outputs:
+      changed: ${{ steps.compare.outputs.changed }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Build index.json
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PAGES_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
+        run: |
+          python3 -I build_index.py site
+          cp README.md site/README.md
+          (cd site && md5sum index.json icons/* > manifest.txt)
+          cat site/index.json
+
+      - name: Compare with the published index
+        id: compare
+        run: |
+          PAGES="https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}"
+          if curl -fsS "$PAGES/manifest.txt?$(date +%s)" -o live-manifest.txt && cmp -s live-manifest.txt site/manifest.txt \
+             && [ "${{ github.event_name }}" = "schedule" ]; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"; echo "Unchanged: nothing to publish."
+          else
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/upload-pages-artifact@v3
+        if: steps.compare.outputs.changed == 'true'
+        with:
+          path: site
+
+      # Scheduled workflows of a public repository stop after 60 days without a commit: an empty commit every 50 days
+      # keeps this one running.
+      - name: Keep the schedule alive
+        if: github.event_name == 'schedule'
+        run: |
+          last=$(git log -1 --format=%ct)
+          if [ $(( $(date +%s) - last )) -gt $(( 50 * 86400 )) ]; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898299+github-actions[bot]@users.noreply.github.com"
+            git commit --allow-empty -m "Keep the hourly index check running"
+            git push
+          fi
+
+  deploy:
+    needs: index
+    if: needs.index.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

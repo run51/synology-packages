@@ -1,0 +1,9 @@
+[
+  {
+    "repo": "run51/emby-oppo-remote",
+    "overrides": { "silent_upgrade": true }
+  },
+  {
+    "repo": "run51/oppo-usb-music"
+  }
+]
