@@ -12,6 +12,7 @@ API = "https://api.github.com"
 PAGES = os.environ.get("PAGES_URL", "https://run51.github.io/synology-packages").rstrip("/")
 OUT = sys.argv[1] if len(sys.argv) > 1 else "site"
 MAX_CHANGELOG = 900
+MAX_POINTS = 6
 
 
 def get(url, accept="application/vnd.github+json"):
@@ -43,9 +44,10 @@ def plain(s):
 
 def changelog(body, url):
     """Release notes as a short Package Center summary. Package Center shows the changelog as one block of text: it
-    strips HTML tags (<br> included) and ignores newlines. So: the opening paragraph, then each bullet reduced to its
-    bold lead ("• Qobuz search: artists before tracks."), section headings as "[Qobuz]", without the manual install
-    line, cut at a whole item, and the link to the full notes."""
+    strips HTML tags (<br> and <br/> included) and ignores newlines, for SynoCommunity's packages too. So, as they do:
+    the opening sentence, then short numbered points ("1. Qobuz search: artists before tracks."), each bullet reduced
+    to its bold lead (else its first sentence), no section headings, no version line, at most MAX_POINTS points,
+    and the link to the full notes. Suggested by AceOfSnakes (emby-oppo-remote issue #5)."""
     blocks, cur = [], None
     for line in (body or "").splitlines():
         s = line.strip()
@@ -63,25 +65,37 @@ def changelog(body, url):
             blocks.append(cur)
         else:
             cur.append(s)
-    parts, intro_done = [], False
+    def first_sentence(t, limit=110):
+        m = re.match(r"(.+?[.!?])(\s|$)", t)
+        t = m.group(1) if m else t
+        return t if len(t) <= limit else t[:limit].rsplit(" ", 1)[0].rstrip(" ,;:(") + "…"
+    intro, points = "", []
     for b in blocks:
         text = " ".join(b)
         if text.startswith("#"):
-            parts.append("[" + plain(text[1:]) + "]")
-        elif text.startswith("• "):
+            continue  # section headings would break the numbering
+        if text.startswith("• "):
             lead = re.match(r"•\s+\*\*(.+?)\*\*", text)
-            parts.append("• " + plain(lead.group(1) if lead else text[2:]))
-        elif not intro_done:
-            parts.append(plain(text))
-            intro_done = True
-    out = ""
-    for p in parts:
-        if not p.strip("•[] "):
-            continue
-        if len(out) + len(p) + 1 > MAX_CHANGELOG:
-            out += " …"
+            if lead:
+                point = plain(lead.group(1))
+            else:
+                if "unchanged" in text:
+                    continue  # the closing "X 1.2, Y 0.5 (unchanged)" line
+                point = first_sentence(plain(text[2:]))
+            point = point.rstrip(" .:;,")
+            if point:
+                points.append(point)
+        elif not intro:
+            intro = first_sentence(plain(text), 160)
+    out, n = intro, 0
+    for point in points[:MAX_POINTS]:
+        item = "%d. %s%s" % (n + 1, point, "" if point.endswith("…") else ".")
+        if len(out) + len(item) + 1 > MAX_CHANGELOG:
             break
-        out += (" " if out else "") + p
+        out += (" " if out else "") + item
+        n += 1
+    if n < len(points):
+        out += " (and %d more)" % (len(points) - n)
     return out + " Full release notes: " + url
 
 
