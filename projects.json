@@ -1,7 +1,13 @@
 [
   {
     "repo": "run51/emby-oppo-remote",
-    "overrides": { "silent_upgrade": true }
+    "overrides": {
+      "silent_upgrade": false,
+      "maintainer": "run51",
+      "maintainer_url": "https://github.com/run51/emby-oppo-remote/",
+      "distributor": "run51",
+      "distributor_url": "https://run51.github.io/synology-packages/"
+    }
   },
   {
     "repo": "run51/oppo-usb-music"
