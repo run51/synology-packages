@@ -99,6 +99,19 @@ def changelog(body, url):
     return out + " Full release notes: " + url
 
 
+def downloads(repo):
+    """Total downloads of the package (.spk assets of every release, pre-releases included), shown by Package Center as
+    download_count. Suggested by AceOfSnakes (emby-oppo-remote issue #7)."""
+    total, page = 0, 1
+    while True:
+        releases = json.loads(get(f"{API}/repos/{repo}/releases?per_page=100&page={page}"))
+        for r in releases:
+            total += sum(a.get("download_count", 0) for a in r.get("assets", []) if a["name"].lower().endswith(".spk"))
+        if len(releases) < 100:
+            return total
+        page += 1
+
+
 def entry(project):
     repo = project["repo"]
     release = json.loads(get(f"{API}/repos/{repo}/releases/latest"))
@@ -136,12 +149,13 @@ def entry(project):
         "conflictpkgs": info.get("install_conflict_packages") or None,
         "silent_upgrade": info.get("silent_upgrade") == "yes",
         "beta": False,
+        "download_count": downloads(repo),
     }
     for key in ("maintainer_url", "distributor", "distributor_url"):
         if info.get(key):
             e[key] = info[key]
     e.update(project.get("overrides", {}))
-    print(f"{repo}: {package} {e['version']} ({asset['name']}, {e['size']} bytes)", file=sys.stderr)
+    print(f"{repo}: {package} {e['version']} ({asset['name']}, {e['size']} bytes, {e['download_count']} downloads)", file=sys.stderr)
     return e
 
 
